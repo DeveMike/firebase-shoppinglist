@@ -1,98 +1,179 @@
-import { Image } from 'expo-image';
-import { Platform, StyleSheet } from 'react-native';
+import React, { useEffect, useState } from "react";
+import { Alert, FlatList, StatusBar, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { db } from "../../firebase/config";
+import { addDoc, collection, deleteDoc, doc, onSnapshot, orderBy, query, serverTimestamp } from "firebase/firestore";
 
-import { HelloWave } from '@/components/hello-wave';
-import ParallaxScrollView from '@/components/parallax-scroll-view';
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { Link } from 'expo-router';
+type Item = {
+  id: string;
+  text: string;
+};
 
 export default function HomeScreen() {
-  return (
-    <ParallaxScrollView
-      headerBackgroundColor={{ light: '#A1CEDC', dark: '#1D3D47' }}
-      headerImage={
-        <Image
-          source={require('@/assets/images/partial-react-logo.png')}
-          style={styles.reactLogo}
-        />
-      }>
-      <ThemedView style={styles.titleContainer}>
-        <ThemedText type="title">Welcome!</ThemedText>
-        <HelloWave />
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 1: Try it</ThemedText>
-        <ThemedText>
-          Edit <ThemedText type="defaultSemiBold">app/(tabs)/index.tsx</ThemedText> to see changes.
-          Press{' '}
-          <ThemedText type="defaultSemiBold">
-            {Platform.select({
-              ios: 'cmd + d',
-              android: 'cmd + m',
-              web: 'F12',
-            })}
-          </ThemedText>{' '}
-          to open developer tools.
-        </ThemedText>
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <Link href="/modal">
-          <Link.Trigger>
-            <ThemedText type="subtitle">Step 2: Explore</ThemedText>
-          </Link.Trigger>
-          <Link.Preview />
-          <Link.Menu>
-            <Link.MenuAction title="Action" icon="cube" onPress={() => alert('Action pressed')} />
-            <Link.MenuAction
-              title="Share"
-              icon="square.and.arrow.up"
-              onPress={() => alert('Share pressed')}
-            />
-            <Link.Menu title="More" icon="ellipsis">
-              <Link.MenuAction
-                title="Delete"
-                icon="trash"
-                destructive
-                onPress={() => alert('Delete pressed')}
-              />
-            </Link.Menu>
-          </Link.Menu>
-        </Link>
+  const [items, setItems] = useState<Item[]>([]);
+  const [text, setText] = useState("");
 
-        <ThemedText>
-          {`Tap the Explore tab to learn more about what's included in this starter app.`}
-        </ThemedText>
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 3: Get a fresh start</ThemedText>
-        <ThemedText>
-          {`When you're ready, run `}
-          <ThemedText type="defaultSemiBold">npm run reset-project</ThemedText> to get a fresh{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> directory. This will move the current{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> to{' '}
-          <ThemedText type="defaultSemiBold">app-example</ThemedText>.
-        </ThemedText>
-      </ThemedView>
-    </ParallaxScrollView>
+  //READ
+  useEffect(() => {
+    const itemsRef = collection(db, "items");
+    const q = query(itemsRef, orderBy("createdAt", "desc"));
+
+    const unsub = onSnapshot(
+      q,
+      (snapshot) => {
+        const list: Item[] = snapshot.docs.map((d) => ({
+          id: d.id,
+          text: (d.data()?.text ?? "") as string,
+        }));
+        setItems(list);
+      },
+      (err) => Alert.alert("Firestore error", err.message)
+    );
+
+    return () => unsub();
+  }, []);
+
+  //CREATE
+  const addItem = async () => {
+    const value = text.trim();
+    if (!value) return;
+
+    try {
+      await addDoc(collection(db, "items"), {
+        text: value,
+        createdAt: serverTimestamp(),
+      });
+      setText("");
+    } catch (err: any) {
+      Alert.alert("Add failed", err.message);
+    }
+  };
+
+  //DELETE
+  const removeItem = async (id: string) => {
+    try {
+      await deleteDoc(doc(db, "items", id));
+    } catch (err: any) {
+      Alert.alert("Delete failed", err.message);
+    }
+  };
+
+  return (
+    <SafeAreaView style={styles.container}>
+      <StatusBar barStyle="light-content" backgroundColor="#0b0b0f" />
+      <Text style={styles.title}>Shopping List (Firestore)</Text>
+
+      <View style={styles.inputRow}>
+        <TextInput
+          value={text}
+          onChangeText={setText}
+          placeholder="Add item..."
+          placeholderTextColor="#9aa0a6"
+          style={styles.input}
+          onSubmitEditing={addItem}
+          returnKeyType="done"
+        />
+        <TouchableOpacity style={styles.addBtn} onPress={addItem}>
+          <Text style={styles.addBtnText}>Add</Text>
+        </TouchableOpacity>
+      </View>
+
+      <FlatList
+        data={items}
+        keyExtractor={(i) => i.id}
+        contentContainerStyle={{ gap: 10, paddingTop: 10 }}
+        renderItem={({ item }) => (
+          <View style={styles.row}>
+            <Text style={styles.rowText}>{item.text}</Text>
+            <TouchableOpacity
+              style={styles.deleteBtn}
+              onPress={() => removeItem(item.id)}
+            >
+              <Text style={styles.deleteText}>Delete</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+        ListEmptyComponent={
+          <Text style={styles.empty}>No items yet. Add your first one.</Text>
+        }
+      />
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  titleContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
+  container: {
+    flex: 1,
+    padding: 16,
+    backgroundColor: "#0b0b0f",
   },
-  stepContainer: {
-    gap: 8,
-    marginBottom: 8,
+
+  title: {
+    color: "white",
+    fontSize: 22,
+    fontWeight: "700",
   },
-  reactLogo: {
-    height: 178,
-    width: 290,
-    bottom: 0,
-    left: 0,
-    position: 'absolute',
+
+  inputRow: {
+    flexDirection: "row",
+    gap: 10,
+    marginTop: 14,
+  },
+
+  input: {
+    flex: 1,
+    backgroundColor: "#151520",
+    borderColor: "#242436",
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 12,
+    color: "white",
+  },
+
+  addBtn: {
+    backgroundColor: "#2b6cff",
+    borderRadius: 12,
+    paddingHorizontal: 16,
+    justifyContent: "center",
+  },
+
+  addBtnText: {
+    color: "white",
+    fontWeight: "700",
+  },
+
+  row: {
+    backgroundColor: "#151520",
+    borderColor: "#242436",
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 12,
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
+
+  rowText: {
+    color: "white",
+    fontSize: 16,
+    flex: 1,
+    marginRight: 10,
+  },
+
+  deleteBtn: {
+    backgroundColor: "#ff3b30",
+    padding: 10,
+    borderRadius: 10,
+  },
+
+  deleteText: {
+    color: "white",
+    fontWeight: "700",
+  },
+
+  empty: {
+    color: "#9aa0a6",
+    marginTop: 16,
   },
 });
